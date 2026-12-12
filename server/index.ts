@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
+import fs from 'fs';
 import path from 'path';
 import aiRoutes from './routes/ai';
 import ocrRoutes from './routes/ocr';
@@ -21,8 +22,13 @@ import adminUsersRoutes from './routes/adminUsers';
 import impactRoutes from './routes/impact';
 import { initDb } from './services/db';
 
-// Load environment variables
-dotenv.config();
+// Load server/.env reliably whether invoked from repo root or server/ (dev vs compiled dist/)
+const candidateEnvPaths = [
+  path.resolve(__dirname, '.env'),
+  path.resolve(__dirname, '..', '.env'),
+];
+const resolvedEnvPath = candidateEnvPaths.find((p) => fs.existsSync(p));
+dotenv.config(resolvedEnvPath ? { path: resolvedEnvPath } : undefined);
 
 const app = express();
 const PORT = process.env.PORT || 3000;

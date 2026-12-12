@@ -10,6 +10,7 @@ import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/theme';
 import { PIGGY_LOGO, SCHOOL_LOGO } from '@/constants/assets';
 import { useAuth } from '@/context/AuthContext';
 import { confirmAction } from '@/utils/confirm';
+import { isAdminUser } from '@/utils/roles';
 
 interface MenuItemData {
   icon: keyof typeof Ionicons.glyphMap;
@@ -27,15 +28,7 @@ export default function MoreScreen() {
   const { currency, setCurrency } = useCurrency();
   const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
 
-  const isUserAdmin = Boolean(
-    user && (
-      user.role === 'admin' ||
-      user.role === 'owner' ||
-      user.email?.toLowerCase() === 'paulwanmarat@gmail.com' ||
-      user.email?.toLowerCase() === 'admin@spr.app' ||
-      user.email?.toLowerCase().startsWith('admin@')
-    )
-  );
+  const isUserAdmin = isAdminUser(user);
 
   const handleLogout = () => {
     confirmAction(

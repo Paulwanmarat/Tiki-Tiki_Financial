@@ -1,56 +1,59 @@
-# Welcome to your Expo app 👋
+# Tiki-Tiki Financial (SPR Money Studio)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**Student Pecuniary Routine (SPR App / SPR Money Studio)** is a universal web, Android, and iOS financial literacy and daily allowance management platform created at **Saipanyarangsit School (Mini English Program — MEP)** and handed over to **Mr. Anthony Jose Ferrer (`ferreranthonyjose@gmail.com`)** and the next generation of student developers.
 
-## Get started
+---
 
-1. Install dependencies
+## Documentation Index
 
-   ```bash
-   npm install
-   ```
+Start with these guides to understand, run, configure, transfer, maintain, and deploy the project:
 
-2. Start the app
+| Document | Purpose |
+|---|---|
+| [`SUCCESSOR_TAKEOVER_REPORT.md`](SUCCESSOR_TAKEOVER_REPORT.md) | Final takeover readiness report: what was completed, pending owner actions, launch & maintenance steps |
+| [`FINAL_SECURITY_REVIEW.md`](FINAL_SECURITY_REVIEW.md) | Independent pre-handover security & migration audit record (findings now remediated in code) |
+| [`HANDOVER.md`](HANDOVER.md) | System overview, features, verified tech stack, architecture, repository map, and current status |
+| [`SETUP_GUIDE.md`](SETUP_GUIDE.md) | Step-by-step local installation, database setup, and running web/mobile/backend locally |
+| [`ENVIRONMENT_VARIABLES.md`](ENVIRONMENT_VARIABLES.md) | Complete reference of all frontend and backend environment variables and where to obtain them |
+| [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md) | Prioritized 8-step production transition sequence + Web, Mobile, Backend & Neon deployment |
+| [`OWNERSHIP_MIGRATION.md`](OWNERSHIP_MIGRATION.md) | Secure database/code ownership transfer procedure + 9-platform infrastructure transition guide |
+| [`MAINTENANCE_GUIDE.md`](MAINTENANCE_GUIDE.md) | Independent operations: managing admins/users, DB maintenance, credential rotation, troubleshooting |
+| [`HANDOVER_CHECKLIST.md`](HANDOVER_CHECKLIST.md) | Practical sign-off checklist for the outgoing developer and incoming team |
 
-   ```bash
-   npx expo start
-   ```
+---
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Quick Local Start
 
 ```bash
-npm run reset-project
+# 1. Install dependencies (root Expo app + backend Express server)
+npm install
+npm --prefix server install
+
+# 2. Configure sanitized environment files
+cp .env.example .env
+cp server/.env.example server/.env
+# Fill in DATABASE_URL, JWT_SECRET, and GEMINI_API_KEY in server/.env
+
+# 3. Start backend server (port 3000)
+npm --prefix server run dev
+
+# 4. In a new terminal, start Expo Web / Mobile dev server
+npm run web
+# or `npm start` for Expo Go / iOS / Android
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Run offline verification checks anytime:
 
-### Other setup steps
+```bash
+npm test
+npm run typecheck
+npm --prefix server run build
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+---
 
-## Learn more
+## Credits
 
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- **Institutional Program:** Saipanyarangsit School · Mini English Program (MEP)
+- **Founding Student Team (Piggy Pockets):** Witchayaporn Boriraj, Pimnara Boonyawatputthi, Wachrawit Jindawong, Phanyawat Wanmarat
+- **Project Advisor & Handover Recipient:** Mr. Anthony Jose B. Ferrer (`ferreranthonyjose@gmail.com`)

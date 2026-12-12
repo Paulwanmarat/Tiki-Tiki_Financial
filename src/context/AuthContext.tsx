@@ -13,6 +13,37 @@ export interface User {
   role?: 'owner' | 'admin' | 'user';
 }
 
+/**
+ * Safely merge incoming user/profile payloads into existing auth state without allowing
+ * omitted (`undefined`) fields such as `role` or `email_verified` to wipe valid state.
+ */
+export function mergeAuthUser(
+  prev: User | null,
+  incoming: Partial<User> | null | undefined
+): User | null {
+  if (!incoming) return prev;
+  const sameUser = Boolean(prev && (!incoming.id || prev.id === incoming.id));
+  const preservedRole =
+    incoming.role !== undefined
+      ? incoming.role
+      : sameUser && prev?.role !== undefined
+      ? prev.role
+      : 'user';
+  const preservedVerified =
+    incoming.email_verified !== undefined
+      ? Boolean(incoming.email_verified)
+      : sameUser && prev?.email_verified !== undefined
+      ? prev.email_verified
+      : false;
+
+  return {
+    ...(sameUser && prev ? prev : {}),
+    ...(incoming as User),
+    role: preservedRole,
+    email_verified: preservedVerified,
+  };
+}
+
 interface AuthContextType {
   user: User | null;
   token: string | null;
@@ -69,8 +100,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       clearTimeout(timer);
       if (response.ok) {
         const data = await response.json();
-        setUser(data.user);
-        return data.user;
+        const merged = mergeAuthUser(user, data?.user);
+        setUser(merged);
+        return merged;
       }
     } catch (e) {
       console.warn('Failed to fetch user session from server, using local session state:', e);
@@ -102,7 +134,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         clearTimeout(timer);
         if (response.ok) {
           const data = await response.json();
-          setUser(data.user);
+          setUser((prev) => mergeAuthUser(prev, data?.user));
         }
       } catch (e) {
         console.error('Failed to fetch user profile', e);

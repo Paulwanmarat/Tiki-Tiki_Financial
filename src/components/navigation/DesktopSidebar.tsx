@@ -19,6 +19,7 @@ import { PIGGY_LOGO, SCHOOL_LOGO } from '@/constants/assets';
 import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/theme';
 import { formatPercentage, getUserDisplayName } from '@/utils/formatters';
 import { confirmAction } from '@/utils/confirm';
+import { isAdminUser } from '@/utils/roles';
 import * as aiHistoryDb from '@/services/database/aiHistory';
 
 interface DesktopSidebarProps {
@@ -57,15 +58,7 @@ export function DesktopSidebar({ onNewGoal, collapsed = false, onToggleCollapse 
     { label: 'Menu OCR Scanner', icon: 'camera-outline', activeIcon: 'camera', route: '/scanner' },
   ];
 
-  const isUserAdmin = Boolean(
-    user && (
-      user.role === 'admin' ||
-      user.role === 'owner' ||
-      user.email?.toLowerCase() === 'paulwanmarat@gmail.com' ||
-      user.email?.toLowerCase() === 'admin@spr.app' ||
-      user.email?.toLowerCase().startsWith('admin@')
-    )
-  );
+  const isUserAdmin = isAdminUser(user);
 
   const communityItems = [
     { label: 'Marketplace', icon: 'cart-outline', activeIcon: 'cart', route: '/marketplace' },

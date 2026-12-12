@@ -1,6 +1,6 @@
 import express, { Request, Response } from 'express';
 import { getDb } from '../services/db';
-import { requireAuth, requireAdmin, requireOwner, OWNER_EMAIL } from './auth';
+import { requireAuth, requireAdmin, requireOwner, getConfiguredOwnerEmail, normalizeEmail } from './auth';
 
 const router = express.Router();
 
@@ -15,8 +15,9 @@ router.get('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
     const db = getDb();
 
     const conditions: string[] = [];
-    const values: any[] = [];
-    let pIdx = 1;
+    const ownerEmailParam = getConfiguredOwnerEmail();
+    const values: any[] = [ownerEmailParam];
+    let pIdx = 2;
 
     if (search && typeof search === 'string' && search.trim()) {
       conditions.push(`(LOWER(email) LIKE $${pIdx} OR LOWER(COALESCE(username, '')) LIKE $${pIdx})`);
@@ -26,8 +27,7 @@ router.get('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
 
     if (role && typeof role === 'string' && role !== 'all') {
       if (role === 'owner') {
-        conditions.push(`LOWER(email) = LOWER($${pIdx++})`);
-        values.push(OWNER_EMAIL);
+        conditions.push(`(role = 'owner' OR ($1 <> '' AND LOWER(email) = $1))`);
       } else {
         conditions.push(`role = $${pIdx++}`);
         values.push(role);
@@ -41,13 +41,13 @@ router.get('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
         id, 
         email, 
         username, 
-        CASE WHEN LOWER(email) = LOWER('${OWNER_EMAIL}') THEN 'owner' ELSE COALESCE(role, 'user') END as role,
+        CASE WHEN (role = 'owner' OR ($1 <> '' AND LOWER(email) = $1)) THEN 'owner' ELSE COALESCE(role, 'user') END as role,
         email_verified,
         "createdAt" as created_at
       FROM users
       ${whereClause}
       ORDER BY 
-        CASE WHEN LOWER(email) = LOWER('${OWNER_EMAIL}') THEN 0 WHEN role = 'admin' THEN 1 ELSE 2 END,
+        CASE WHEN (role = 'owner' OR ($1 <> '' AND LOWER(email) = $1)) THEN 0 WHEN role = 'admin' THEN 1 ELSE 2 END,
         "createdAt" DESC
       LIMIT 100
     `;
@@ -61,23 +61,24 @@ router.get('/', requireAuth, requireAdmin, async (req: Request, res: Response) =
 });
 
 // ─── POST /api/admin/users/assign-role (Assign or Revoke Admin Role) ─────────
-// CRITICAL SECURITY RULE: Only the Application Owner (paulwanmarat@gmail.com) can call this!
+// CRITICAL SECURITY RULE: Only the Application Owner (configured via OWNER_EMAIL / role='owner') can call this!
 router.post('/assign-role', requireAuth, requireOwner, async (req: Request, res: Response) => {
   try {
+    const ownerEmail = getConfiguredOwnerEmail();
     const actorId = req.user?.id;
-    const actorEmail = req.user?.email || OWNER_EMAIL;
+    const actorEmail = normalizeEmail(req.user?.email) || ownerEmail || 'owner';
     const { email, role } = req.body;
 
     if (!email || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       return res.status(400).json({ error: 'Valid target user email is required' });
     }
 
-    const normalizedTargetEmail = email.trim().toLowerCase();
+    const normalizedTargetEmail = normalizeEmail(email);
 
-    // 1. Guard: The application owner is immutable and cannot be modified or demoted
-    if (normalizedTargetEmail === OWNER_EMAIL.toLowerCase()) {
+    // 1. Guard: The application owner is immutable via API and cannot be modified or demoted
+    if (ownerEmail && normalizedTargetEmail === ownerEmail) {
       return res.status(403).json({
-        error: 'Forbidden: Cannot modify role of the permanent Application Owner (paulwanmarat@gmail.com).'
+        error: 'Forbidden: Cannot modify role of the designated Application Owner.'
       });
     }
 
@@ -97,6 +98,11 @@ router.post('/assign-role', requireAuth, requireOwner, async (req: Request, res:
     }
 
     const targetUser = userRes.rows[0];
+    if (targetUser.role === 'owner') {
+      return res.status(403).json({
+        error: 'Forbidden: Cannot modify role of the designated Application Owner.'
+      });
+    }
 
     // 4. Update role securely
     await db.query(

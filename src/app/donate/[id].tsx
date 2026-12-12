@@ -19,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/context/ThemeContext';
 import { useCurrency } from '@/context/CurrencyContext';
 import { useAuth } from '@/context/AuthContext';
+import { isAdminUser } from '@/utils/roles';
 import { confirmAction } from '@/utils/confirm';
 import { QRPaymentModal } from '@/components/ui/QRPaymentModal';
 import { getDonateCampaignById, submitDonation, deleteDonateCampaign } from '@/services/database/donate';
@@ -39,14 +40,7 @@ export default function DonateDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const isAdmin = Boolean(
-    user && (
-      user.role === 'admin' ||
-      user.role === 'owner' ||
-      user.email?.toLowerCase() === 'paulwanmarat@gmail.com' ||
-      user.email?.toLowerCase() === 'admin@spr.app'
-    )
-  );
+  const isAdmin = isAdminUser(user);
 
   const isCreator = Boolean(user && campaign && (campaign.organizer_id === user.id || isAdmin));
   const canDelete = isCreator && Number(campaign?.amount_raised || 0) === 0;

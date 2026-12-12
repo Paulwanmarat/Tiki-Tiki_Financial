@@ -1,6 +1,6 @@
 import express, { Request, Response } from 'express';
 import { getDb } from '../services/db';
-import { requireAuth, optionalAuth, isUserAdmin } from './auth';
+import { requireAuth, optionalAuth, requireAdmin, isUserAdmin } from './auth';
 
 const router = express.Router();
 
@@ -460,21 +460,29 @@ router.post('/:id/sponsor', optionalAuth, async (req: Request, res: Response) =>
   }
 });
 
-// ─── POST /api/tryland/:id/verify (Moderator verification action) ────────────
-router.post('/:id/verify', requireAuth, async (req: Request, res: Response) => {
+/**
+ * Core handler logic for moderating/verifying student bill requests (exported for regression tests).
+ */
+export async function verifyTrylandRequestHandler(req: Request, res: Response) {
   try {
     const userId = req.user?.id;
     const { id } = req.params;
-    const { action, rejection_reason = '' } = req.body; // action: 'approve' | 'reject'
+    const { action, rejection_reason = '' } = req.body || {}; // action: 'approve' | 'reject'
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    if (!id || typeof id !== 'string' || !id.trim()) {
+      return res.status(400).json({ error: 'Invalid request ID' });
+    }
+    if (!['approve', 'reject'].includes(action)) {
+      return res.status(400).json({ error: 'Invalid action. Must be approve or reject.' });
+    }
 
     const db = getDb();
-    const reqResult = await db.query('SELECT * FROM tryland_requests WHERE id = $1', [id]);
+    const reqResult = await db.query('SELECT * FROM tryland_requests WHERE id = $1', [id.trim()]);
     if (reqResult.rows.length === 0) return res.status(404).json({ error: 'Request not found' });
 
     const reqData = reqResult.rows[0];
 
-    // Anti-self-approval rule: User CANNOT verify their own request!
+    // Anti-self-approval rule: Even an administrator CANNOT verify or approve their own request!
     if (reqData.user_id === userId) {
       return res.status(403).json({ error: 'Security violation: You cannot verify or approve your own sponsorship request' });
     }
@@ -482,13 +490,13 @@ router.post('/:id/verify', requireAuth, async (req: Request, res: Response) => {
     if (action === 'approve') {
       await db.query(
         "UPDATE tryland_requests SET status = 'open', verified_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
-        [id]
+        [id.trim()]
       );
       res.json({ message: 'Request verified and opened for community sponsorship' });
     } else {
       await db.query(
         "UPDATE tryland_requests SET status = 'rejected', rejection_reason = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
-        [rejection_reason || 'Incomplete documentation', id]
+        [rejection_reason || 'Incomplete documentation', id.trim()]
       );
       res.json({ message: 'Request rejected' });
     }
@@ -496,7 +504,10 @@ router.post('/:id/verify', requireAuth, async (req: Request, res: Response) => {
     console.error('Error verifying request:', error);
     res.status(500).json({ error: 'Failed to verify request' });
   }
-});
+}
+
+// ─── POST /api/tryland/:id/verify (Moderator/Admin verification action) ──────
+router.post('/:id/verify', requireAuth, requireAdmin, verifyTrylandRequestHandler);
 
 // ─── DELETE /api/tryland/request/:id (Remove unused request) ────────────────
 router.delete('/request/:id', requireAuth, async (req: Request, res: Response) => {

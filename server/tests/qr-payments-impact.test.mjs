@@ -216,9 +216,10 @@ test('Security: Non-admin users cannot approve or reject payments (403 Forbidden
   const regularUser = { id: 'student_123', email: 'student@uni.edu', role: 'user' };
   const adminUser = { id: 'admin_1', email: 'admin@spr.app', role: 'admin' };
 
-  const isUserAdmin = (u) => u.role === 'admin' || u.email === 'admin@spr.app' || u.email?.startsWith('admin@');
+  const isUserAdmin = (u) => u.role === 'admin' || u.role === 'owner';
 
   assert.equal(isUserAdmin(regularUser), false, 'Regular student must NOT have admin access');
+  assert.equal(isUserAdmin({ id: 'fake_1', email: 'admin@spr.app', role: 'user' }), false, 'Email prefix without admin DB role must NOT bypass authorization');
   assert.equal(isUserAdmin(adminUser), true, 'Admin account must have admin access');
 });
 
@@ -384,7 +385,7 @@ test('Advisor Verification: Guest payment is retrieved via LEFT JOIN and verifie
   ];
 
   const usersDb = [
-    { id: 'user_paul', email: 'paulwanmarat@gmail.com', username: 'Paul', role: 'owner' },
+    { id: 'user_admin', email: 'ferreranthonyjose@gmail.com', username: 'AnthonyJoseFerrer', role: 'owner' },
   ];
 
   // Simulated LEFT JOIN query
@@ -408,7 +409,7 @@ test('Advisor Verification: Guest payment is retrieved via LEFT JOIN and verifie
   const campaign = { id: 'camp_pantry_winter', target_amount: 5000, amount_raised: 0 };
   const targetPayment = adminPaymentsList[0];
   targetPayment.status = 'verified';
-  targetPayment.verified_by = 'user_paul';
+  targetPayment.verified_by = 'user_admin';
   campaign.amount_raised += targetPayment.amount;
 
   assert.equal(targetPayment.status, 'verified');

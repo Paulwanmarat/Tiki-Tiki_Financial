@@ -1,29 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import authPkg from '../dist/routes/auth.js';
-const { OWNER_EMAIL, isUserOwner, isUserAdmin } = authPkg;
+const { OWNER_EMAIL, getConfiguredOwnerEmail, isUserOwner, isUserAdmin } = authPkg;
 
 // ─── TEST 1: Owner Constants & Identity Checks ──────────────────────────────
-test('Owner Identity: paulwanmarat@gmail.com is strictly recognized as Owner', () => {
-  assert.equal(OWNER_EMAIL, 'paulwanmarat@gmail.com');
+test('Owner Identity: Respects configured OWNER_EMAIL and never hardcodes legacy fallback when unset', () => {
+  const prevOwner = process.env.OWNER_EMAIL;
+  try {
+    delete process.env.OWNER_EMAIL;
+    assert.equal(getConfiguredOwnerEmail(), '', 'Default configured owner email must be empty when unset');
+    assert.equal(isUserOwner({ email: 'paulwanmarat@gmail.com', role: 'user' }), false, 'Legacy developer must NOT become owner via hardcoded fallback');
+    assert.equal(isUserOwner({ email: 'ferreranthonyjose@gmail.com', role: 'owner' }), true, 'DB role=owner must always be recognized');
 
-  assert.equal(isUserOwner({ email: 'paulwanmarat@gmail.com', role: 'owner' }), true);
-  assert.equal(isUserOwner({ email: 'PAULWANMARAT@GMAIL.COM', role: 'user' }), true, 'Case-insensitive owner email match');
-  assert.equal(isUserOwner({ email: 'paulwanmarat@gmail.com', role: 'admin' }), true);
-  assert.equal(isUserOwner({ email: 'other@example.com', role: 'admin' }), false);
-  assert.equal(isUserOwner({ email: 'other@example.com', role: 'user' }), false);
-  assert.equal(isUserOwner(null), false);
-  assert.equal(isUserOwner(undefined), false);
+    process.env.OWNER_EMAIL = '  FERRERANTHONYJOSE@gmail.com  ';
+    assert.equal(getConfiguredOwnerEmail(), 'ferreranthonyjose@gmail.com');
+    assert.equal(isUserOwner({ email: 'ferreranthonyjose@gmail.com', role: 'user' }), true);
+    assert.equal(isUserOwner({ email: 'FERRERANTHONYJOSE@GMAIL.COM', role: 'user' }), true, 'Case-insensitive owner email match');
+    assert.equal(isUserOwner({ email: 'ferreranthonyjose@gmail.com', role: 'admin' }), true);
+    assert.equal(isUserOwner({ email: 'other@example.com', role: 'admin' }), false);
+    assert.equal(isUserOwner({ email: 'other@example.com', role: 'user' }), false);
+    assert.equal(isUserOwner(null), false);
+    assert.equal(isUserOwner(undefined), false);
 
-  // isUserAdmin should be true for both owner and admin
-  assert.equal(isUserAdmin({ email: 'paulwanmarat@gmail.com', role: 'owner' }), true);
-  assert.equal(isUserAdmin({ email: 'admin@college.ac.th', role: 'admin' }), true);
-  assert.equal(isUserAdmin({ email: 'student@college.ac.th', role: 'user' }), false);
+    // isUserAdmin should be true for both owner and admin
+    assert.equal(isUserAdmin({ email: 'ferreranthonyjose@gmail.com', role: 'owner' }), true);
+    assert.equal(isUserAdmin({ email: 'admin@college.ac.th', role: 'admin' }), true);
+    assert.equal(isUserAdmin({ email: 'student@college.ac.th', role: 'user' }), false);
+  } finally {
+    if (prevOwner === undefined) delete process.env.OWNER_EMAIL;
+    else process.env.OWNER_EMAIL = prevOwner;
+  }
 });
 
 // ─── TEST 2: requireOwner and requireAdmin Authorization Guards ─────────────
 test('Authorization Guards: requireOwner rejects non-owners with 403 Forbidden', () => {
-  const reqOwner = { user: { id: 'owner_1', email: 'paulwanmarat@gmail.com', role: 'owner' } };
+  const reqOwner = { user: { id: 'owner_1', email: 'ferreranthonyjose@gmail.com', role: 'owner' } };
   const reqAdmin = { user: { id: 'admin_1', email: 'appointed_admin@uni.ac.th', role: 'admin' } };
   const reqUser = { user: { id: 'user_1', email: 'student@uni.ac.th', role: 'user' } };
 
@@ -67,8 +78,9 @@ test('Authorization Guards: requireOwner rejects non-owners with 403 Forbidden',
 // ─── TEST 3: Assign Role Workflow (Promote to Admin & Demote to User) ─────────
 test('Role Workflow: Owner appoints admin and demotes back to user with audit trail', () => {
   // In-memory mock database state
+  const activeOwnerEmail = 'ferreranthonyjose@gmail.com';
   const mockUsers = [
-    { id: 'usr_owner', email: 'paulwanmarat@gmail.com', role: 'owner', email_verified: true },
+    { id: 'usr_owner', email: activeOwnerEmail, role: 'owner', email_verified: true },
     { id: 'usr_candidate', email: 'dr_somchai@university.ac.th', role: 'user', email_verified: true },
   ];
   const auditLogs = [];
@@ -87,11 +99,11 @@ test('Role Workflow: Owner appoints admin and demotes back to user with audit tr
     }
 
     const normalizedTarget = targetEmail.trim().toLowerCase();
-    if (normalizedTarget === OWNER_EMAIL.toLowerCase()) {
+    const targetUser = mockUsers.find(u => u.email.toLowerCase() === normalizedTarget);
+    if (normalizedTarget === activeOwnerEmail || targetUser?.role === 'owner') {
       return { status: 403, body: { error: 'Cannot modify the root owner' } };
     }
 
-    const targetUser = mockUsers.find(u => u.email.toLowerCase() === normalizedTarget);
     if (!targetUser) {
       return { status: 404, body: { error: 'Target user not found' } };
     }
@@ -128,7 +140,7 @@ test('Role Workflow: Owner appoints admin and demotes back to user with audit tr
   assert.equal(auditLogs.length, 1);
   assert.equal(auditLogs[0].action, 'promote_admin');
   assert.equal(auditLogs[0].target_email, 'dr_somchai@university.ac.th');
-  assert.equal(auditLogs[0].actor_email, 'paulwanmarat@gmail.com');
+  assert.equal(auditLogs[0].actor_email, activeOwnerEmail);
 
   // 2. Demote candidate back to user
   const demoRes = assignRoleEndpoint(owner, 'dr_somchai@university.ac.th', 'user');
@@ -142,7 +154,7 @@ test('Role Workflow: Owner appoints admin and demotes back to user with audit tr
 // ─── TEST 4: Security Safeguards — Protecting Root Owner and Input Validation ──
 test('Security Safeguard: Preventing demotion of root owner and validating inputs', () => {
   const mockUsers = [
-    { id: 'usr_owner', email: 'paulwanmarat@gmail.com', role: 'owner' },
+    { id: 'usr_owner', email: 'ferreranthonyjose@gmail.com', role: 'owner' },
     { id: 'usr_other', email: 'someone@example.com', role: 'user' },
   ];
 
@@ -154,10 +166,10 @@ test('Security Safeguard: Preventing demotion of root owner and validating input
       return { status: 400, body: { error: 'Role must be either "admin" or "user"' } };
     }
     const normalizedTarget = (targetEmail || '').trim().toLowerCase();
-    if (normalizedTarget === OWNER_EMAIL.toLowerCase()) {
+    const targetUser = mockUsers.find(u => u.email.toLowerCase() === normalizedTarget);
+    if (targetUser?.role === 'owner' || normalizedTarget === (process.env.OWNER_EMAIL || '').trim().toLowerCase()) {
       return { status: 403, body: { error: 'Cannot modify the root owner' } };
     }
-    const targetUser = mockUsers.find(u => u.email.toLowerCase() === normalizedTarget);
     if (!targetUser) {
       return { status: 404, body: { error: 'Target user not found' } };
     }
@@ -167,7 +179,7 @@ test('Security Safeguard: Preventing demotion of root owner and validating input
   const owner = mockUsers[0];
 
   // Attempting to demote owner
-  const attack1 = assignRoleEndpoint(owner, 'paulwanmarat@gmail.com', 'user');
+  const attack1 = assignRoleEndpoint(owner, 'ferreranthonyjose@gmail.com', 'user');
   assert.equal(attack1.status, 403);
   assert.equal(attack1.body.error, 'Cannot modify the root owner');
 
@@ -205,7 +217,7 @@ test('Audit Trail: Log entries record complete metadata and timestamps', () => {
     {
       id: 'log_1',
       actor_id: 'usr_owner',
-      actor_email: 'paulwanmarat@gmail.com',
+      actor_email: 'ferreranthonyjose@gmail.com',
       action: 'promote_admin',
       target_email: 'prof_artit@ku.ac.th',
       details: 'Promoted to admin',
@@ -215,7 +227,7 @@ test('Audit Trail: Log entries record complete metadata and timestamps', () => {
 
   const log = auditLogs[0];
   assert.ok(log.id);
-  assert.equal(log.actor_email, 'paulwanmarat@gmail.com');
+  assert.equal(log.actor_email, 'ferreranthonyjose@gmail.com');
   assert.equal(log.target_email, 'prof_artit@ku.ac.th');
   assert.equal(log.action, 'promote_admin');
   assert.ok(log.created_at);
@@ -243,7 +255,7 @@ test('Donate Creation: Strictly restricted to Owner and Admin, blocked for stude
   assert.equal(checkDonateCreation({ id: 'a1', email: 'admin@spr.app', role: 'admin' }).status, 201);
 
   // Owner succeeds (201)
-  assert.equal(checkDonateCreation({ id: 'o1', email: 'paulwanmarat@gmail.com', role: 'owner' }).status, 201);
+  assert.equal(checkDonateCreation({ id: 'o1', email: 'ferreranthonyjose@gmail.com', role: 'owner' }).status, 201);
 });
 
 // ─── TEST 8: Project Creation Authorization ──────────────────────────────────
@@ -268,5 +280,13 @@ test('Project Creation: Strictly restricted to Owner and Admin, blocked for stud
   assert.equal(checkProjectCreation({ id: 'a1', email: 'admin@spr.app', role: 'admin' }).status, 201);
 
   // Owner succeeds (201)
-  assert.equal(checkProjectCreation({ id: 'o1', email: 'paulwanmarat@gmail.com', role: 'owner' }).status, 201);
+  assert.equal(checkProjectCreation({ id: 'o1', email: 'ferreranthonyjose@gmail.com', role: 'owner' }).status, 201);
+});
+
+// ─── TEST 9: Wildcard & Hardcoded Email Escalation Prevention ────────────────
+test('Security Safeguard: Arbitrary admin@ and admin@spr.app emails with user role are NOT treated as admins', () => {
+  assert.equal(isUserAdmin({ email: 'admin@attacker.com', role: 'user' }), false);
+  assert.equal(isUserAdmin({ email: 'admin@gmail.com', role: 'user' }), false);
+  assert.equal(isUserAdmin({ email: 'admin@spr.app', role: 'user' }), false);
+  assert.equal(isUserAdmin({ email: 'admin@spr.app', role: 'admin' }), true);
 });

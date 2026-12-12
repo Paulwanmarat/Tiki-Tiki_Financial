@@ -2,8 +2,23 @@ import express from 'express';
 import multer from 'multer';
 import { v2 as cloudinary } from 'cloudinary';
 import { getDb } from '../services/db';
+import { getConfiguredOwnerEmail, resolveEffectiveRole } from './auth';
 
 const router = express.Router();
+
+const PROFILE_RETURNING_FIELDS = 'id, email, username, email_verified, avatar_url, COALESCE(role, \'user\') as role';
+
+export function formatProfileUser(row: any, ownerEmail: string = getConfiguredOwnerEmail()) {
+  if (!row) return row;
+  return {
+    id: row.id,
+    email: row.email,
+    username: row.username ?? null,
+    email_verified: Boolean(row.email_verified),
+    avatar_url: row.avatar_url ?? null,
+    role: resolveEffectiveRole(row, ownerEmail),
+  };
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -28,7 +43,7 @@ router.get('/', async (req, res) => {
 
     const db = getDb();
     const result = await db.query(
-      'SELECT id, email, username, email_verified, avatar_url FROM users WHERE id = $1',
+      `SELECT ${PROFILE_RETURNING_FIELDS} FROM users WHERE id = $1`,
       [userId]
     );
     const user = result.rows[0];
@@ -37,7 +52,7 @@ router.get('/', async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    res.json({ user });
+    res.json({ user: formatProfileUser(user) });
   } catch (error) {
     console.error('Get Profile Error:', error);
     res.status(500).json({ error: 'Failed to fetch profile' });
@@ -74,18 +89,18 @@ router.put('/', async (req, res) => {
         }
         
         const result = await db.query(
-          'UPDATE users SET username = $1, "updatedAt" = CURRENT_TIMESTAMP WHERE id = $2 RETURNING id, email, username, email_verified, avatar_url',
+          `UPDATE users SET username = $1, "updatedAt" = CURRENT_TIMESTAMP WHERE id = $2 RETURNING ${PROFILE_RETURNING_FIELDS}`,
           [trimmed, userId]
         );
-        return res.json({ user: result.rows[0], message: 'Profile updated successfully' });
+        return res.json({ user: formatProfileUser(result.rows[0]), message: 'Profile updated successfully' });
       } else {
         // Allow setting username to null
         const db = getDb();
         const result = await db.query(
-          'UPDATE users SET username = NULL, "updatedAt" = CURRENT_TIMESTAMP WHERE id = $1 RETURNING id, email, username, email_verified, avatar_url',
+          `UPDATE users SET username = NULL, "updatedAt" = CURRENT_TIMESTAMP WHERE id = $1 RETURNING ${PROFILE_RETURNING_FIELDS}`,
           [userId]
         );
-        return res.json({ user: result.rows[0], message: 'Profile updated successfully' });
+        return res.json({ user: formatProfileUser(result.rows[0]), message: 'Profile updated successfully' });
       }
     }
 
@@ -137,11 +152,11 @@ router.post('/avatar', (req, res, next) => {
 
     const db = getDb();
     const updateResult = await db.query(
-      'UPDATE users SET avatar_url = $1, "updatedAt" = CURRENT_TIMESTAMP WHERE id = $2 RETURNING id, email, username, email_verified, avatar_url',
+      `UPDATE users SET avatar_url = $1, "updatedAt" = CURRENT_TIMESTAMP WHERE id = $2 RETURNING ${PROFILE_RETURNING_FIELDS}`,
       [avatarUrl, userId]
     );
 
-    res.json({ message: 'Profile picture updated', user: updateResult.rows[0] });
+    res.json({ message: 'Profile picture updated', user: formatProfileUser(updateResult.rows[0]) });
   } catch (error: any) {
     console.error('Avatar Upload Error:', error);
     res.status(500).json({ error: 'Failed to upload profile picture' });
@@ -155,11 +170,11 @@ router.delete('/avatar', async (req, res) => {
 
     const db = getDb();
     const result = await db.query(
-      'UPDATE users SET avatar_url = NULL, "updatedAt" = CURRENT_TIMESTAMP WHERE id = $1 RETURNING id, email, username, email_verified, avatar_url',
+      `UPDATE users SET avatar_url = NULL, "updatedAt" = CURRENT_TIMESTAMP WHERE id = $1 RETURNING ${PROFILE_RETURNING_FIELDS}`,
       [userId]
     );
 
-    res.json({ message: 'Profile picture removed', user: result.rows[0] });
+    res.json({ message: 'Profile picture removed', user: formatProfileUser(result.rows[0]) });
   } catch (error) {
     console.error('Avatar Remove Error:', error);
     res.status(500).json({ error: 'Failed to remove profile picture' });

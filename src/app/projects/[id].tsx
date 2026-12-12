@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/context/ThemeContext';
 import { useCurrency } from '@/context/CurrencyContext';
 import { useAuth } from '@/context/AuthContext';
+import { isAdminUser } from '@/utils/roles';
 import { confirmAction } from '@/utils/confirm';
 import {
   getProjectById,
@@ -44,14 +45,7 @@ export default function ProjectDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [activatingPass, setActivatingPass] = useState(false);
 
-  const isAdmin = Boolean(
-    user && (
-      user.role === 'admin' ||
-      user.role === 'owner' ||
-      user.email?.toLowerCase() === 'paulwanmarat@gmail.com' ||
-      user.email?.toLowerCase() === 'admin@spr.app'
-    )
-  );
+  const isAdmin = isAdminUser(user);
 
   const isCreator = Boolean(user && project && (project.created_by === user.id || isAdmin));
 

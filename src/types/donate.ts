@@ -41,7 +41,7 @@ export interface MyDonation {
 
 export const THINKPAD_DONATE_CAMPAIGN: DonateCampaign = {
   id: 'camp_thinkpad_t14_x1_carbon_aura',
-  organizer_id: 'phanyawat_wt',
+  organizer_id: 'system_organizer',
   organizer_name: 'PhanyawatWt',
   title: 'Thinkpad T14 Gen14 X1 Carbon Aura Edition',
   description: 'High-performance computing laptop workstation for student engineering, academic research, and deep development.',

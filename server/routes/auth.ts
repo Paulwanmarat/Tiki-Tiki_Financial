@@ -61,18 +61,60 @@ export const optionalAuth = (req: Request, res: Response, next: NextFunction) =>
   next();
 };
 
-export const OWNER_EMAIL = 'paulwanmarat@gmail.com';
+export function normalizeEmail(email: string | null | undefined): string {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
 
-export const isUserOwner = (user: { role?: string; email?: string } | null | undefined): boolean => {
-  if (!user || !user.email) return false;
-  return user.email.toLowerCase() === OWNER_EMAIL.toLowerCase() || user.role === 'owner';
+export function getConfiguredOwnerEmail(env: NodeJS.ProcessEnv = process.env): string {
+  return normalizeEmail(env.OWNER_EMAIL);
+}
+
+// Designated Application Owner email (configured exclusively via OWNER_EMAIL; empty if unset)
+export const OWNER_EMAIL = getConfiguredOwnerEmail();
+
+/**
+ * Resolve normalized role for any user row consistently across auth and profile endpoints.
+ */
+export function resolveEffectiveRole(
+  user: { role?: string | null; email?: string | null },
+  ownerEmail: string = getConfiguredOwnerEmail()
+): 'owner' | 'admin' | 'user' {
+  const normalizedUserEmail = normalizeEmail(user.email);
+  if (user.role === 'owner' || (ownerEmail && normalizedUserEmail === ownerEmail)) {
+    return 'owner';
+  }
+  if (user.role === 'admin') {
+    return 'admin';
+  }
+  return 'user';
+}
+
+export const isUserOwner = (user: { role?: string | null; email?: string | null } | null | undefined): boolean => {
+  if (!user) return false;
+  if (user.role === 'owner') return true;
+  const ownerEmail = getConfiguredOwnerEmail();
+  const userEmail = normalizeEmail(user.email);
+  return Boolean(ownerEmail && userEmail && userEmail === ownerEmail);
 };
 
-export const isUserAdmin = (user: { role?: string; email?: string } | null | undefined): boolean => {
-  if (!user || !user.email) return false;
+export const isUserAdmin = (user: { role?: string | null; email?: string | null } | null | undefined): boolean => {
+  if (!user) return false;
   if (isUserOwner(user)) return true;
-  return user.role === 'admin' || user.email.toLowerCase() === 'admin@spr.app' || user.email.toLowerCase().startsWith('admin@');
+  return user.role === 'admin';
 };
+
+/**
+ * Demo login fails closed: disabled by default and strictly disallowed in production.
+ * Only permitted when ALLOW_DEMO_LOGIN='true' outside production (or explicit staging).
+ */
+export function isDemoLoginEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const nodeEnv = (env.NODE_ENV || '').trim().toLowerCase();
+  const appEnv = (env.APP_ENV || '').trim().toLowerCase();
+  if (nodeEnv === 'production' && appEnv !== 'staging') {
+    return false;
+  }
+  return (env.ALLOW_DEMO_LOGIN || '').trim().toLowerCase() === 'true';
+}
 
 // Middleware to ensure user has administrator privileges (Owner or Admin)
 export const requireAdmin = async (req: Request, res: Response, next: NextFunction) => {
@@ -101,7 +143,7 @@ export const requireAdmin = async (req: Request, res: Response, next: NextFuncti
   }
 };
 
-// Middleware to ensure user has Application Owner privileges (Strictly paulwanmarat@gmail.com)
+// Middleware to ensure user has Application Owner privileges
 export const requireOwner = async (req: Request, res: Response, next: NextFunction) => {
   const userId = req.user?.id;
   if (!userId) {
@@ -120,7 +162,7 @@ export const requireOwner = async (req: Request, res: Response, next: NextFuncti
     if (!isUserOwner(user)) {
       return res.status(403).json({
         error: 'Forbidden',
-        message: 'Security Violation: Only the Application Owner (paulwanmarat@gmail.com) is authorized to manage administrators.'
+        message: 'Security Violation: Only the Application Owner is authorized to manage administrators.'
       });
     }
 
@@ -151,23 +193,24 @@ const loginRateLimiter = rateLimit({
 
 router.post('/register', registerRateLimiter, async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const normalizedEmail = normalizeEmail(req.body?.email);
+    const password = req.body?.password;
 
-    if (!email || !password) {
+    if (!normalizedEmail || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return res.status(400).json({ error: 'Invalid email format' });
     }
 
-    if (password.length < 6) {
+    if (typeof password !== 'string' || password.length < 6) {
       return res.status(400).json({ error: 'Password must be at least 6 characters long' });
     }
 
     const db = getDb();
-    
-    const existingUser = await db.query('SELECT id FROM users WHERE email = $1', [email]);
+
+    const existingUser = await db.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [normalizedEmail]);
     if (existingUser.rows.length > 0) {
       return res.status(409).json({ error: 'Email already in use' });
     }
@@ -185,14 +228,15 @@ router.post('/register', registerRateLimiter, async (req, res) => {
     const verificationTokenHash = crypto.createHash('sha256').update(verificationToken).digest('hex');
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
-    const isOwner = email.trim().toLowerCase() === OWNER_EMAIL;
+    const ownerEmail = getConfiguredOwnerEmail();
+    const isOwner = Boolean(ownerEmail && normalizedEmail === ownerEmail);
     const initialRole = isOwner ? 'owner' : 'user';
     let isVerified = isOwner;
     let emailSent = false;
 
     if (!isOwner) {
       try {
-        await sendVerificationEmail(email, verificationToken);
+        await sendVerificationEmail(normalizedEmail, verificationToken);
         emailSent = true;
       } catch (err: any) {
         console.warn('Verification email delivery failed or restricted in sandbox:', err?.message || err);
@@ -204,13 +248,13 @@ router.post('/register', registerRateLimiter, async (req, res) => {
 
     await db.query(
       'INSERT INTO users (id, email, "passwordHash", "email_verified", "verification_token_hash", "verification_token_expires_at", "role") VALUES ($1, $2, $3, $4, $5, $6, $7)',
-      [id, email.trim(), passwordHash, isVerified, isVerified ? null : verificationTokenHash, isVerified ? null : expiresAt, initialRole]
+      [id, normalizedEmail, passwordHash, isVerified, isVerified ? null : verificationTokenHash, isVerified ? null : expiresAt, initialRole]
     );
 
     const token = jwt.sign(
       {
         id,
-        email: email.trim(),
+        email: normalizedEmail,
         email_verified: isVerified,
         role: initialRole,
       },
@@ -224,7 +268,7 @@ router.post('/register', registerRateLimiter, async (req, res) => {
         : 'Registration successful! Please check your email.',
       token,
       emailSent,
-      user: { id, email: email.trim(), email_verified: isVerified, username: null, avatar_url: null, role: initialRole }
+      user: { id, email: normalizedEmail, email_verified: isVerified, username: null, avatar_url: null, role: initialRole }
     });
   } catch (error: any) {
     console.error('Register Error:', error);
@@ -234,14 +278,15 @@ router.post('/register', registerRateLimiter, async (req, res) => {
 
 router.post('/login', loginRateLimiter, async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const normalizedEmail = normalizeEmail(req.body?.email);
+    const password = req.body?.password;
 
-    if (!email || !password) {
+    if (!normalizedEmail || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
     const db = getDb();
-    const result = await db.query('SELECT * FROM users WHERE email = $1', [email]);
+    const result = await db.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [normalizedEmail]);
     const user = result.rows[0];
 
     if (!user) {
@@ -259,13 +304,14 @@ router.post('/login', loginRateLimiter, async (req, res) => {
       return res.status(500).json({ error: 'Server configuration error' });
     }
 
-    const isOwner = user.email.toLowerCase() === OWNER_EMAIL.toLowerCase();
-    if (isOwner && (user.role !== 'owner' || !user.email_verified)) {
+    const ownerEmail = getConfiguredOwnerEmail();
+    const isOwnerByEnv = Boolean(ownerEmail && normalizeEmail(user.email) === ownerEmail);
+    if (isOwnerByEnv && (user.role !== 'owner' || !user.email_verified)) {
       await db.query("UPDATE users SET role = 'owner', email_verified = true WHERE id = $1", [user.id]);
       user.role = 'owner';
       user.email_verified = true;
     }
-    const currentRole = isOwner ? 'owner' : (user.role || 'user');
+    const currentRole = resolveEffectiveRole(user, ownerEmail);
 
     const token = jwt.sign(
       {
@@ -347,7 +393,7 @@ router.post('/instant-verify', async (req, res) => {
     const db = getDb();
     let userId: string | undefined;
 
-    // 1. Try Bearer token from header
+    // Strictly require a valid authenticated Bearer JWT (do not allow unauthenticated email takeover)
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.split(' ')[1];
@@ -360,16 +406,8 @@ router.post('/instant-verify', async (req, res) => {
       }
     }
 
-    // 2. Try email from request body
-    if (!userId && req.body?.email) {
-      const emailRes = await db.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [req.body.email.trim()]);
-      if (emailRes.rows[0]) {
-        userId = emailRes.rows[0].id;
-      }
-    }
-
     if (!userId) {
-      return res.status(401).json({ error: 'Please log in or provide your registered email to verify.' });
+      return res.status(401).json({ error: 'Authentication token required to verify this account.' });
     }
 
     await db.query(
@@ -377,11 +415,12 @@ router.post('/instant-verify', async (req, res) => {
       [userId]
     );
 
+    const ownerEmail = getConfiguredOwnerEmail();
     const updatedUser = await db.query(
       `SELECT id, email, email_verified, username, avatar_url, 
-        CASE WHEN LOWER(email) = $2 THEN 'owner' ELSE COALESCE(role, 'user') END as role 
+        CASE WHEN (role = 'owner' OR ($2 <> '' AND LOWER(email) = $2)) THEN 'owner' ELSE COALESCE(role, 'user') END as role 
        FROM users WHERE id = $1`,
-      [userId, OWNER_EMAIL.toLowerCase()]
+      [userId, ownerEmail]
     );
 
     res.json({ message: 'Email verified successfully! You have full access.', email_verified: true, user: updatedUser.rows[0] });
@@ -408,15 +447,8 @@ router.post('/resend-verification', resendRateLimiter, async (req, res) => {
       }
     }
 
-    if (!userId && req.body?.email) {
-      const emailRes = await db.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [req.body.email.trim()]);
-      if (emailRes.rows[0]) {
-        userId = emailRes.rows[0].id;
-      }
-    }
-
     if (!userId) {
-      return res.status(401).json({ error: 'Unauthorized. Please provide your token or email.' });
+      return res.status(401).json({ error: 'Unauthorized. Authentication token required.' });
     }
 
     const result = await db.query('SELECT email, email_verified FROM users WHERE id = $1', [userId]);
@@ -460,7 +492,7 @@ router.post('/resend-verification', resendRateLimiter, async (req, res) => {
         : 'Automated email delivery restricted by sandbox. Your account has been verified automatically!',
       emailSent,
       autoVerified,
-      email_verified: true,
+      email_verified: autoVerified,
     });
   } catch (error) {
     console.error('Resend Verification Error:', error);
@@ -472,11 +504,12 @@ router.get('/me', requireAuth, async (req, res) => {
   try {
     const userId = req.user?.id;
     const db = getDb();
+    const ownerEmail = getConfiguredOwnerEmail();
     const result = await db.query(
       `SELECT id, email, email_verified, username, avatar_url, 
-        CASE WHEN LOWER(email) = $2 THEN 'owner' ELSE COALESCE(role, 'user') END as role 
+        CASE WHEN (role = 'owner' OR ($2 <> '' AND LOWER(email) = $2)) THEN 'owner' ELSE COALESCE(role, 'user') END as role 
        FROM users WHERE id = $1`,
-      [userId, OWNER_EMAIL.toLowerCase()]
+      [userId, ownerEmail]
     );
     const user = result.rows[0];
     if (!user) {
@@ -497,13 +530,13 @@ const forgotPasswordRateLimiter = rateLimit({
 
 router.post('/forgot-password', forgotPasswordRateLimiter, async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    const normalizedEmail = normalizeEmail(req.body?.email);
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return res.status(200).json({ message: 'If an account exists for this email, a password reset email has been sent.' });
     }
 
     const db = getDb();
-    const result = await db.query('SELECT id FROM users WHERE email = $1', [email]);
+    const result = await db.query('SELECT id, email FROM users WHERE LOWER(email) = LOWER($1)', [normalizedEmail]);
     const user = result.rows[0];
 
     if (!user) {
@@ -520,7 +553,7 @@ router.post('/forgot-password', forgotPasswordRateLimiter, async (req, res) => {
     );
 
     // Send email asynchronously so we don't block the response
-    sendPasswordResetEmail(email, resetToken).catch(err => {
+    sendPasswordResetEmail(user.email, resetToken).catch(err => {
       console.error('Failed to send password reset email asynchronously:', err);
     });
 
@@ -596,10 +629,11 @@ async function handleGoogleUserPersistence(googleUser: {
     throw new Error('JWT_SECRET missing');
   }
 
-  const normalizedEmail = googleUser.email.toLowerCase().trim();
+  const normalizedEmail = normalizeEmail(googleUser.email);
+  const ownerEmail = getConfiguredOwnerEmail();
 
   const existing = await db.query(
-    'SELECT id, email, username, email_verified, avatar_url, google_id FROM users WHERE google_id = $1 OR LOWER(email) = $2',
+    'SELECT id, email, username, email_verified, avatar_url, google_id, role FROM users WHERE google_id = $1 OR LOWER(email) = $2',
     [googleUser.sub, normalizedEmail]
   );
 
@@ -630,7 +664,7 @@ async function handleGoogleUserPersistence(googleUser: {
       }
     }
 
-    if (normalizedEmail === OWNER_EMAIL.toLowerCase()) {
+    if (ownerEmail && normalizedEmail === ownerEmail) {
       updates.push("role = 'owner'");
     }
 
@@ -654,7 +688,7 @@ async function handleGoogleUserPersistence(googleUser: {
       }
     }
 
-    const isOwner = normalizedEmail === OWNER_EMAIL.toLowerCase();
+    const isOwner = Boolean(ownerEmail && normalizedEmail === ownerEmail);
     const initialRole = isOwner ? 'owner' : 'user';
 
     await db.query(
@@ -673,16 +707,14 @@ async function handleGoogleUserPersistence(googleUser: {
     };
   }
 
-  if (normalizedEmail === OWNER_EMAIL.toLowerCase()) {
-    userRow.role = 'owner';
-  }
+  userRow.role = resolveEffectiveRole(userRow, ownerEmail);
 
   const token = jwt.sign(
     {
       id: userRow.id,
       email: userRow.email,
       email_verified: Boolean(userRow.email_verified),
-      role: userRow.role || 'user',
+      role: userRow.role,
       username: userRow.username,
     },
     secret,
@@ -695,6 +727,7 @@ router.get('/google/config', (req, res) => {
   res.json({
     clientId: process.env.GOOGLE_CLIENT_ID || null,
     configured: Boolean(process.env.GOOGLE_CLIENT_ID),
+    demoLoginEnabled: isDemoLoginEnabled(),
   });
 });
 
@@ -908,10 +941,19 @@ router.post('/google', async (req, res) => {
         }
       }
     } else if (isDevDemo) {
-      const email = demoEmail || 'demo.student@gmail.com';
+      if (!isDemoLoginEnabled()) {
+        return res.status(403).json({ error: 'Demo login is disabled in this environment' });
+      }
+      // Restrict demo sign-in strictly to dedicated sandbox demo student emails to prevent account/admin impersonation
+      const ALLOWED_DEMO_EMAILS = new Set(['student.google@gmail.com', 'demo.student@gmail.com']);
+      const requestedEmail = (typeof demoEmail === 'string' && demoEmail.trim() ? normalizeEmail(demoEmail) : 'demo.student@gmail.com');
+      const ownerEmail = getConfiguredOwnerEmail();
+      if (!ALLOWED_DEMO_EMAILS.has(requestedEmail) || (ownerEmail && requestedEmail === ownerEmail)) {
+        return res.status(403).json({ error: 'Forbidden: Demo login is restricted strictly to sandbox demo accounts' });
+      }
       googleUser = {
-        sub: 'google_demo_' + crypto.createHash('md5').update(email).digest('hex').substring(0, 16),
-        email,
+        sub: 'google_demo_' + crypto.createHash('md5').update(requestedEmail).digest('hex').substring(0, 16),
+        email: requestedEmail,
         name: demoName || 'Google Student',
         picture: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
       };

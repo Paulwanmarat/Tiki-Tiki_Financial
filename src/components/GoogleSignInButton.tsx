@@ -14,6 +14,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import { LOCAL_API_URL } from '@/services/ai/client';
 import { BorderRadius, FontSize, FontWeight, Spacing } from '@/constants/theme';
+import { isDemoUiEnabled } from '@/utils/roles';
 
 interface GoogleSignInButtonProps {
   mode?: 'signin' | 'signup';
@@ -50,6 +51,7 @@ export default function GoogleSignInButton({
   onError,
 }: GoogleSignInButtonProps) {
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const router = useRouter();
   const { login } = useAuth();
   const { colors, isDark } = useTheme();
@@ -57,11 +59,12 @@ export default function GoogleSignInButton({
   const handleGoogleAuth = async () => {
     if (loading) return;
     setLoading(true);
+    setErrorMsg(null);
     try {
       // 1. Check if backend has Google OAuth configured with 15s timeout for cloud wake-ups
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15000);
-      let config = { configured: false, clientId: '' };
+      let config = { configured: false, clientId: '', demoLoginEnabled: false };
       try {
         const configRes = await fetch(`${LOCAL_API_URL}/api/auth/google/config`, {
           signal: controller.signal,
@@ -130,11 +133,22 @@ export default function GoogleSignInButton({
         }
       }
 
-      // Fallback for offline, preview, or local dev without Google OAuth redirect
-      await handleDemoLogin();
+      // Only allow explicit demo fallback when BOTH client dev/staging flag and backend allow demo login
+      if (config.demoLoginEnabled === true && isDemoUiEnabled()) {
+        await handleDemoLogin();
+        return;
+      }
+
+      throw new Error(
+        'Google Sign-In is currently unavailable or not configured on this server. Please sign in with your email and password.'
+      );
     } catch (err: any) {
       console.error('Google Sign-In Error:', err);
-      Alert.alert('Google Sign-In', err.message || 'Unable to complete Google Sign-In.');
+      const message = err?.message || 'Unable to complete Google Sign-In.';
+      setErrorMsg(message);
+      if (Platform.OS !== 'web') {
+        Alert.alert('Google Sign-In', message);
+      }
       onError?.(err);
     } finally {
       setLoading(false);
@@ -144,37 +158,44 @@ export default function GoogleSignInButton({
   const label = mode === 'signup' ? 'Sign up with Google' : 'Continue with Google';
 
   return (
-    <TouchableOpacity
-      style={[
-        styles.button,
-        {
-          backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
-          borderColor: isDark ? '#334155' : '#E2E8F0',
-          shadowColor: '#000000',
-        },
-      ]}
-      onPress={handleGoogleAuth}
-      disabled={loading}
-      activeOpacity={0.8}
-    >
-      {loading ? (
-        <ActivityIndicator size="small" color={colors.primary} />
-      ) : (
-        <View style={styles.content}>
-          <GoogleLogo size={20} />
-          <Text
-            style={[
-              styles.label,
-              {
-                color: isDark ? '#F8FAFC' : '#0F172A',
-              },
-            ]}
-          >
-            {label}
-          </Text>
-        </View>
-      )}
-    </TouchableOpacity>
+    <View>
+      <TouchableOpacity
+        style={[
+          styles.button,
+          {
+            backgroundColor: isDark ? '#1E293B' : '#FFFFFF',
+            borderColor: isDark ? '#334155' : '#E2E8F0',
+            shadowColor: '#000000',
+          },
+        ]}
+        onPress={handleGoogleAuth}
+        disabled={loading}
+        activeOpacity={0.8}
+      >
+        {loading ? (
+          <ActivityIndicator size="small" color={colors.primary} />
+        ) : (
+          <View style={styles.content}>
+            <GoogleLogo size={20} />
+            <Text
+              style={[
+                styles.label,
+                {
+                  color: isDark ? '#F8FAFC' : '#0F172A',
+                },
+              ]}
+            >
+              {label}
+            </Text>
+          </View>
+        )}
+      </TouchableOpacity>
+      {errorMsg ? (
+        <Text style={{ color: colors.danger, fontSize: FontSize.xs, marginTop: Spacing.xs, textAlign: 'center' }}>
+          {errorMsg}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 

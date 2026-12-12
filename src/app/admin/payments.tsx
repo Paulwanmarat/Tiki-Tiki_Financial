@@ -24,6 +24,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
+import { isOwnerUser, isAdminUser } from '@/utils/roles';
 import { getAdminPayments, verifyAdminPayment, getAdminUsers, assignUserRole, getAdminAuditLogs } from '@/services/database/payments';
 import { PaymentSubmission, AdminUserItem, AdminAuditLog } from '@/types/payments';
 import { Card } from '@/components/ui/Card';
@@ -64,16 +65,9 @@ export default function AdminPaymentsScreen() {
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [assigningRole, setAssigningRole] = useState(false);
 
-  const isOwner = user?.role === 'owner' || user?.email?.toLowerCase() === 'paulwanmarat@gmail.com';
-  const isAdmin = Boolean(
-    user && (
-      user.role === 'admin' ||
-      user.role === 'owner' ||
-      user.email?.toLowerCase() === 'paulwanmarat@gmail.com' ||
-      user.email?.toLowerCase() === 'admin@spr.app' ||
-      user.email?.toLowerCase().startsWith('admin@')
-    )
-  );
+  const isOwner = isOwnerUser(user);
+  const isAdmin = isAdminUser(user);
+  const activeOwnerEmail = adminUsers.find((u) => u.role === 'owner')?.email || (isOwner ? user?.email : null) || 'Application Owner';
 
   const loadUsers = useCallback(async () => {
     if (!isAdmin) return;
@@ -110,7 +104,7 @@ export default function AdminPaymentsScreen() {
 
   const handleAssignRole = useCallback(async (targetEmail: string, roleToAssign: 'admin' | 'user') => {
     if (!isOwner) {
-      setActionToast({ message: 'Only the Application Owner (paulwanmarat@gmail.com) can manage administrators.', type: 'error' });
+      setActionToast({ message: 'Only the Application Owner can manage administrators.', type: 'error' });
       return;
     }
     setAssigningRole(true);
@@ -260,7 +254,7 @@ export default function AdminPaymentsScreen() {
         <View style={{ flex: 1 }}>
           <Text style={[styles.headerTitle, { color: colors.text }]}>Admin Center</Text>
           <Text style={[styles.headerSub, { color: colors.textTertiary }]}>
-            {isOwner ? '👑 Root Owner (paulwanmarat@gmail.com)' : '🛡️ Administrator Mode'}
+            {isOwner ? `👑 Root Owner (${activeOwnerEmail})` : '🛡️ Administrator Mode'}
           </Text>
         </View>
         {pendingCount > 0 && activeSection === 'payments' && (
@@ -340,7 +334,7 @@ export default function AdminPaymentsScreen() {
                   Permanent Application Owner
                 </Text>
                 <Text style={{ fontSize: FontSize.sm, fontWeight: FontWeight.semibold, color: colors.text, marginTop: 2 }}>
-                  paulwanmarat@gmail.com
+                  {activeOwnerEmail}
                 </Text>
               </View>
               <View style={[styles.ownerBadge, { backgroundColor: '#F59E0B' }]}>
@@ -350,7 +344,7 @@ export default function AdminPaymentsScreen() {
             <Text style={{ fontSize: FontSize.xs, color: colors.textSecondary, marginTop: Spacing.sm, lineHeight: 18 }}>
               {isOwner
                 ? 'You have root ownership. You can appoint and revoke administrators at any time. All actions are logged with tamper-evident audit trails.'
-                : 'Only the permanent Owner (paulwanmarat@gmail.com) can promote or revoke administrators. Regular administrators can review payments and view this directory in read-only mode.'}
+                : `Only the designated Application Owner (${activeOwnerEmail}) can promote or revoke administrators. Regular administrators can review payments and view this directory in read-only mode.`}
             </Text>
           </Card>
 
@@ -426,7 +420,7 @@ export default function AdminPaymentsScreen() {
             </Card>
           ) : (
             adminUsers.map(u => {
-              const userIsRootOwner = u.email.toLowerCase() === 'paulwanmarat@gmail.com' || u.role === 'owner';
+              const userIsRootOwner = isOwnerUser(u);
               const userIsAdmin = u.role === 'admin';
 
               return (

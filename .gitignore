@@ -30,13 +30,20 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
+# local env files (never commit real secrets; commit *.env.example templates)
 .env*.local
 .env
-.env.example
+server/.env
+!.env.example
+!server/.env.example
 
-# database files
+# database files, backups & handover archives
 *.db
+*.sqlite
+*.dump
+*HANDOVER*.zip
+Tiki-Tiki_Financial_HANDOVER/
+Tiki-Tiki_Financial_FINAL_HANDOVER/
 
 # typescript
 *.tsbuildinfo

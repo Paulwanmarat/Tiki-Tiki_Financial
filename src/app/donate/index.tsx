@@ -1,29 +1,29 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { BorderRadius, FontSize, FontWeight, Spacing } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
+import { useCurrency } from '@/context/CurrencyContext';
+import { useTheme } from '@/context/ThemeContext';
+import { deleteDonateCampaign, getDonateCampaigns } from '@/services/database/donate';
+import { DEFAULT_DONATE_CAMPAIGNS, DonateCampaign } from '@/types/donate';
+import { confirmAction } from '@/utils/confirm';
+import { isAdminUser } from '@/utils/roles';
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
-  View,
-  Text,
+  ActivityIndicator,
+  Alert,
+  Image,
+  Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
-  TouchableOpacity,
+  Text,
   TextInput,
-  Image,
-  ActivityIndicator,
-  RefreshControl,
+  TouchableOpacity,
   useWindowDimensions,
-  Platform,
-  Alert,
+  View,
 } from 'react-native';
-import { useRouter, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '@/context/ThemeContext';
-import { useCurrency } from '@/context/CurrencyContext';
-import { useAuth } from '@/context/AuthContext';
-import { confirmAction } from '@/utils/confirm';
-import { getDonateCampaigns, deleteDonateCampaign } from '@/services/database/donate';
-import { DonateCampaign, DEFAULT_DONATE_CAMPAIGNS } from '@/types/donate';
-import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/theme';
-import { PIGGY_LOGO } from '@/constants/assets';
 
 const CATEGORIES = [
   'All',
@@ -42,15 +42,7 @@ export default function DonateHomeScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
 
-  const isAdmin = Boolean(
-    user && (
-      user.role === 'admin' ||
-      user.role === 'owner' ||
-      user.email?.toLowerCase() === 'paulwanmarat@gmail.com' ||
-      user.email?.toLowerCase() === 'admin@spr.app' ||
-      user.email?.toLowerCase().startsWith('admin@')
-    )
-  );
+  const isAdmin = isAdminUser(user);
 
   const [campaigns, setCampaigns] = useState<DonateCampaign[]>([]);
   const [loading, setLoading] = useState(true);

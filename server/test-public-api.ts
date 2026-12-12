@@ -1,8 +1,6 @@
-import fs from 'fs';
-import path from 'path';
 
-const API_URL = 'https://tiki-tiki-financial.onrender.com/api';
-const HOST = 'https://tiki-tiki-financial.onrender.com';
+const HOST = process.env.TEST_API_URL || 'http://localhost:3000';
+const API_URL = `${HOST}/api`;
 let userAToken = '';
 let userBToken = '';
 let userA_Id = '';
@@ -10,7 +8,7 @@ let userB_Id = '';
 
 async function runTests() {
   console.log('--- STARTING PUBLIC API VERIFICATION ---');
-  
+
   // 1. Health check
   try {
     const health = await fetch(`${HOST}/health`);
@@ -53,7 +51,7 @@ async function runTests() {
   // Auth negatives
   const unauthRes = await fetch(`${API_URL}/transactions`);
   if (unauthRes.status === 401) console.log('✅ Missing JWT returns 401');
-  const badJwtRes = await fetch(`${API_URL}/transactions`, { headers: { 'Authorization': 'Bearer invalidjwt' }});
+  const badJwtRes = await fetch(`${API_URL}/transactions`, { headers: { 'Authorization': 'Bearer invalidjwt' } });
   if (badJwtRes.status === 401) console.log('✅ Invalid JWT returns 401');
 
   // 3. Transaction Isolation
@@ -67,7 +65,7 @@ async function runTests() {
   transactionId = txData.id;
   if (transactionId) console.log('✅ User A created transaction');
 
-  const txListB = await fetch(`${API_URL}/transactions`, { headers: { 'Authorization': `Bearer ${userBToken}` }});
+  const txListB = await fetch(`${API_URL}/transactions`, { headers: { 'Authorization': `Bearer ${userBToken}` } });
   const txListBData = await txListB.json();
   if (txListBData.length === 0) console.log('✅ User B cannot read User A transaction');
 
@@ -91,7 +89,7 @@ async function runTests() {
   goalId = goalData.id;
   if (goalId) console.log('✅ User A created goal');
 
-  const goalListB = await fetch(`${API_URL}/goals`, { headers: { 'Authorization': `Bearer ${userBToken}` }});
+  const goalListB = await fetch(`${API_URL}/goals`, { headers: { 'Authorization': `Bearer ${userBToken}` } });
   if ((await goalListB.json()).length === 0) console.log('✅ User B cannot read User A goal');
 
   // 5. Settings Isolation
@@ -100,8 +98,8 @@ async function runTests() {
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${userAToken}` },
     body: JSON.stringify({ displayName: 'User A Name' })
   });
-  
-  const settingsB = await fetch(`${API_URL}/settings`, { headers: { 'Authorization': `Bearer ${userBToken}` }});
+
+  const settingsB = await fetch(`${API_URL}/settings`, { headers: { 'Authorization': `Bearer ${userBToken}` } });
   const settingsBData = await settingsB.json();
   if (settingsBData.displayName !== 'User A Name') console.log('✅ Settings isolation works');
 
@@ -115,7 +113,7 @@ async function runTests() {
   historyId = (await histRes.json()).id;
   if (historyId) console.log('✅ User A created AI history');
 
-  const histListB = await fetch(`${API_URL}/history`, { headers: { 'Authorization': `Bearer ${userBToken}` }});
+  const histListB = await fetch(`${API_URL}/history`, { headers: { 'Authorization': `Bearer ${userBToken}` } });
   if ((await histListB.json()).length === 0) console.log('✅ User B cannot read User A AI history');
 
   // 8. AI Proxy
@@ -133,17 +131,17 @@ async function runTests() {
   // 9. OCR Endpoint
   const formData = new FormData();
   formData.append('image', new Blob(['fake image data'], { type: 'image/jpeg' }), 'test.jpg');
-  
+
   const ocrRes = await fetch(`${API_URL}/ocr/scan`, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${userAToken}` },
     body: formData as any
   });
-  
+
   if (ocrRes.status !== 404) {
-      console.log(`✅ OCR Endpoint route exists and accessible over HTTPS (status: ${ocrRes.status})`);
+    console.log(`✅ OCR Endpoint route exists and accessible over HTTPS (status: ${ocrRes.status})`);
   } else {
-      console.log(`❌ OCR Endpoint failed with 404:`, await ocrRes.text());
+    console.log(`❌ OCR Endpoint failed with 404:`, await ocrRes.text());
   }
 
   // 10. CORS (Web test)

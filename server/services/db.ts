@@ -290,10 +290,19 @@ export async function initDb(): Promise<Pool> {
 
       ALTER TABLE users ADD COLUMN IF NOT EXISTS "role" TEXT NOT NULL DEFAULT 'user';
 
-      -- Ensure paulwanmarat@gmail.com is designated as the permanent Owner of the application
-      UPDATE users 
-      SET role = 'owner', email_verified = true 
-      WHERE LOWER(email) = 'paulwanmarat@gmail.com';
+      -- Ensure the explicitly configured OWNER_EMAIL holds the 'owner' role without mutating unrelated users.
+      -- If OWNER_EMAIL is omitted, ownership relies strictly on existing DB role = 'owner' records.
+    `);
+
+    const configuredOwnerEmail = (process.env.OWNER_EMAIL || '').trim().toLowerCase();
+    if (configuredOwnerEmail) {
+      await client.query(
+        `UPDATE users SET role = 'owner', email_verified = true WHERE LOWER(email) = $1`,
+        [configuredOwnerEmail]
+      );
+    }
+
+    await client.query(`
 
       CREATE TABLE IF NOT EXISTS admin_audit_logs (
         id TEXT PRIMARY KEY,
@@ -369,7 +378,7 @@ export async function initDb(): Promise<Pool> {
       ALTER TABLE tryland_sponsorships ADD COLUMN IF NOT EXISTS guest_name TEXT;
       ALTER TABLE tryland_sponsorships ADD COLUMN IF NOT EXISTS guest_email TEXT;
 
-      -- Ensure a system organizer user exists in users table so foreign keys never fail
+      -- Safe idempotent system organizer user so foreign keys on seed data never fail on a fresh database
       INSERT INTO users (id, email, "passwordHash", username, role, email_verified)
       VALUES (
         'system_organizer',
@@ -381,20 +390,8 @@ export async function initDb(): Promise<Pool> {
       )
       ON CONFLICT (id) DO NOTHING;
 
-      -- Clear all donations and donate campaigns as requested (only Owner & Admin can add new campaigns)
-      DELETE FROM donations;
-      DELETE FROM donate_campaigns;
-
-      -- Reset all tryland request figures to 0 (all numbers start clean from 0)
-      UPDATE tryland_requests SET amount_funded = 0, status = 'open' WHERE NOT EXISTS (
-        SELECT 1 FROM tryland_sponsorships WHERE request_id = tryland_requests.id AND status = 'verified'
-      );
-
-      -- Remove any test/made-up sponsorships
-      DELETE FROM tryland_sponsorships WHERE amount = 300;
-
-      -- Unblock any existing accounts that were pending email verification in demo/testing
-      UPDATE users SET email_verified = true WHERE email_verified IS NULL OR email_verified = false;
+      -- NOTE: Legacy startup reset/delete statements (previously clearing donations/campaigns on reboot)
+      -- were removed to guarantee persistence of financial donations and campaigns across server restarts.
     `);
 
     // Seed initial projects if empty (preserving project catalog)
@@ -415,8 +412,11 @@ export async function initDb(): Promise<Pool> {
       await seedTreeInitiatives(client);
     }
 
-    // Seed official SPR Donate campaigns (Thinkpad T14 Gen14 X1 Carbon Aura Edition created by PhanyawatWt)
-    await seedCampaigns(client);
+    // Seed official SPR Donate campaigns only if table is empty (preserving custom admin campaigns)
+    const campCount = await client.query('SELECT COUNT(*) FROM donate_campaigns');
+    if (parseInt(campCount.rows[0].count, 10) === 0) {
+      await seedCampaigns(client);
+    }
   } finally {
     client.release();
   }
@@ -676,10 +676,18 @@ async function seedProjects(client: any) {
 }
 
 async function seedCampaigns(client: any) {
-  // Official organizer name strictly PhanyawatWt
-  const userRes = await client.query("SELECT id, username FROM users WHERE username = 'PhanyawatWt' OR email = 'paulwanmarat@gmail.com' LIMIT 1");
-  const organizerId = userRes.rows.length > 0 ? userRes.rows[0].id : 'phanyawat_wt';
-  const organizerName = 'PhanyawatWt';
+  // Attribute initial seed campaign on fresh databases to the configured owner, existing DB owner, or system_organizer.
+  const configuredOwner = (process.env.OWNER_EMAIL || '').trim().toLowerCase();
+  const userRes = configuredOwner
+    ? await client.query(
+        "SELECT id, username FROM users WHERE LOWER(email) = $1 OR role = 'owner' ORDER BY CASE WHEN LOWER(email) = $1 THEN 0 ELSE 1 END LIMIT 1",
+        [configuredOwner]
+      )
+    : await client.query(
+        "SELECT id, username FROM users WHERE role = 'owner' ORDER BY \"createdAt\" ASC LIMIT 1"
+      );
+  const organizerId = userRes.rows.length > 0 ? userRes.rows[0].id : 'system_organizer';
+  const organizerName = userRes.rows[0]?.username || 'Student Welfare Union';
 
   const sampleCampaigns = [
     {
@@ -720,8 +728,8 @@ async function seedCampaigns(client: any) {
 }
 
 async function seedTrylandRequests(client: any) {
-  const userRes = await client.query('SELECT id FROM users LIMIT 1');
-  const userId = userRes.rows.length > 0 ? userRes.rows[0].id : 'student_seed_user';
+  const userRes = await client.query('SELECT id FROM users ORDER BY "createdAt" ASC LIMIT 1');
+  const userId = userRes.rows.length > 0 ? userRes.rows[0].id : 'system_organizer';
 
   const sampleRequests = [
     {
@@ -818,4 +826,14 @@ export function getDb(): Pool {
     throw new Error('Database not initialized. Call initDb() first.');
   }
   return pool;
+}
+
+/**
+ * Unit-test helper to attach an in-memory mock Pool without connecting to a live database.
+ */
+export function setDbForTest(testPool: Pool | null): void {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('setDbForTest cannot be called in production');
+  }
+  pool = testPool;
 }

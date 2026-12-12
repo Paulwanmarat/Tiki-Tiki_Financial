@@ -23,6 +23,7 @@ import { LOCAL_API_URL } from '@/services/ai/client';
 import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/theme';
 import { PIGGY_LOGO } from '@/constants/assets';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
+import { isDemoUiEnabled } from '@/utils/roles';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -241,43 +242,45 @@ export default function LoginScreen() {
             {/* Google Sign In */}
             <GoogleSignInButton mode="signin" />
 
-            {/* Quick Demo Sign In for Instant Access */}
-            <TouchableOpacity
-              style={[
-                styles.demoButton,
-                { backgroundColor: colors.surfaceHighlight, borderColor: colors.border },
-              ]}
-              onPress={async () => {
-                setLoading(true);
-                setErrorMessage(null);
-                try {
-                  const res = await fetch(`${LOCAL_API_URL}/api/auth/google`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      isDevDemo: true,
-                      demoEmail: 'student.google@gmail.com',
-                      demoName: 'Google Student',
-                    }),
-                  });
-                  const data = await res.json();
-                  if (!res.ok) throw new Error(data.error || 'Quick login failed');
-                  await login(data.token, data.user);
-                  router.replace('/app' as any);
-                } catch (e: any) {
-                  setErrorMessage(e.message || 'Quick login failed');
-                } finally {
-                  setLoading(false);
-                }
-              }}
-              disabled={loading}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="sparkles" size={16} color={colors.primary} />
-              <Text style={[styles.demoButtonText, { color: colors.text }]}>
-                Quick Demo Sign-In (Verified Student)
-              </Text>
-            </TouchableOpacity>
+            {/* Quick Demo Sign In — strictly restricted to explicit non-production dev/staging config */}
+            {isDemoUiEnabled() && (
+              <TouchableOpacity
+                style={[
+                  styles.demoButton,
+                  { backgroundColor: colors.surfaceHighlight, borderColor: colors.border },
+                ]}
+                onPress={async () => {
+                  setLoading(true);
+                  setErrorMessage(null);
+                  try {
+                    const res = await fetch(`${LOCAL_API_URL}/api/auth/google`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        isDevDemo: true,
+                        demoEmail: 'student.google@gmail.com',
+                        demoName: 'Google Student',
+                      }),
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error || 'Quick login failed');
+                    await login(data.token, data.user);
+                    router.replace('/app' as any);
+                  } catch (e: any) {
+                    setErrorMessage(e.message || 'Quick login failed');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+                disabled={loading}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="sparkles" size={16} color={colors.primary} />
+                <Text style={[styles.demoButtonText, { color: colors.text }]}>
+                  Quick Demo Sign-In (Verified Student)
+                </Text>
+              </TouchableOpacity>
+            )}
           </Animated.View>
 
           {/* Footer Register Link */}

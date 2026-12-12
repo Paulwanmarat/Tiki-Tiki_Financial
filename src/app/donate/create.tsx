@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@/context/ThemeContext';
 import { useCurrency } from '@/context/CurrencyContext';
 import { useAuth } from '@/context/AuthContext';
+import { isAdminUser } from '@/utils/roles';
 import { DatePickerField } from '@/components/ui/DatePickerField';
 import { createDonateCampaign } from '@/services/database/donate';
 import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/theme';
@@ -36,15 +37,7 @@ export default function CreateDonateCampaignScreen() {
   const { user } = useAuth();
   const router = useRouter();
 
-  const isAdmin = Boolean(
-    user && (
-      user.role === 'admin' ||
-      user.role === 'owner' ||
-      user.email?.toLowerCase() === 'paulwanmarat@gmail.com' ||
-      user.email?.toLowerCase() === 'admin@spr.app' ||
-      user.email?.toLowerCase().startsWith('admin@')
-    )
-  );
+  const isAdmin = isAdminUser(user);
 
   const defaultEndDate = new Date();
   defaultEndDate.setMonth(defaultEndDate.getMonth() + 1);
