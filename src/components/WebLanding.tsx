@@ -3536,18 +3536,18 @@ function StudioTeamSection({
 }) {
   const members = [
     {
-      name: 'Witchayaporn Boriraj',
-      role: 'Presentation Slide Maker',
+      name: 'Krittapat Tangnopakhun',
+      role: 'Researcher',
       img: require('../../assets/images/member1.jpg'),
     },
     {
-      name: 'Pimnara Boonyawatputthi',
+      name: 'Kamolnathee Boonjan',
       role: 'Researcher',
       img: require('../../assets/images/member2.jpg'),
     },
     {
-      name: 'Wachrawit Jindawong',
-      role: 'Presentation Slide Maker',
+      name: 'Norraset siraviwat',
+      role: 'Researcher',
       img: require('../../assets/images/member3.jpg'),
     },
     {

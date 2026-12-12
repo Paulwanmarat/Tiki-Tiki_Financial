@@ -1,30 +1,30 @@
-import React, { useState, useEffect } from 'react';
+import { Card } from '@/components/ui/Card';
+import { PIGGY_LOGO, SCHOOL_LOGO } from '@/constants/assets';
+import { BorderRadius, FontSize, FontWeight, Spacing } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
+import { CURRENCIES, CurrencyDef, useCurrency } from '@/context/CurrencyContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
+import { useGoals } from '@/hooks/useGoals';
+import { useTransactions } from '@/hooks/useTransactions';
+import { checkAiBackendStatus } from '@/services/ai/client';
+import * as aiHistoryDb from '@/services/database/aiHistory';
+import { confirmAction } from '@/utils/confirm';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  ScrollView,
-  StyleSheet,
-  TouchableOpacity,
   Alert,
+  FlatList,
   Image,
   Modal,
-  FlatList,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '@/context/ThemeContext';
-import { Card } from '@/components/ui/Card';
-import { useTransactions } from '@/hooks/useTransactions';
-import { useGoals } from '@/hooks/useGoals';
-import { useAuth } from '@/context/AuthContext';
-import { useCurrency, CURRENCIES, CurrencyDef } from '@/context/CurrencyContext';
-import { useLanguage } from '@/context/LanguageContext';
-import * as aiHistoryDb from '@/services/database/aiHistory';
-import { checkAiBackendStatus, AI_CONFIG } from '@/services/ai/client';
-import { Spacing, BorderRadius, FontSize, FontWeight } from '@/constants/theme';
-import { PIGGY_LOGO, SCHOOL_LOGO } from '@/constants/assets';
-import { confirmAction } from '@/utils/confirm';
 
 export default function SettingsScreen() {
   const { colors, isDark, themeMode, systemTheme, setThemeMode } = useTheme();
@@ -53,7 +53,7 @@ export default function SettingsScreen() {
     try {
       const msgs = await aiHistoryDb.getAIHistory(null, user.id);
       setMessageCount(msgs.length);
-    } catch {}
+    } catch { }
   };
 
   const handleClearChatHistory = () => {
@@ -165,8 +165,8 @@ export default function SettingsScreen() {
                 {themeMode === 'system'
                   ? `Based on device & browser settings (${systemTheme === 'dark' ? 'Dark' : 'Light'})`
                   : themeMode === 'dark'
-                  ? 'Always Dark Mode'
-                  : 'Always Light Mode'}
+                    ? 'Always Dark Mode'
+                    : 'Always Light Mode'}
               </Text>
             </View>
           </View>
@@ -420,9 +420,9 @@ export default function SettingsScreen() {
             {/* Team Members */}
             <View style={{ marginTop: Spacing.sm, gap: 4 }}>
               {[
-                { name: 'Witchayaporn Boriraj', role: 'Presentation Slide Maker' },
-                { name: 'Pimnara Boonyawatputthi', role: 'Researcher' },
-                { name: 'Wachrawit Jindawong', role: 'Presentation Slide Maker' },
+                { name: 'Krittapat Tangnopakhun', role: 'Researcher' },
+                { name: 'Kamolnathee Boonjan', role: 'Researcher' },
+                { name: 'Norraset siraviwat', role: 'Researcher' },
                 { name: 'Phanyawat Wanmarat', role: 'Programmer' },
               ].map((m, idx) => (
                 <View key={idx} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
