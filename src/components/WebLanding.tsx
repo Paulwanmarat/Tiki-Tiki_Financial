@@ -3550,11 +3550,6 @@ function StudioTeamSection({
       role: 'Researcher',
       img: require('../../assets/images/member3.jpg'),
     },
-    {
-      name: 'Phanyawat Wanmarat',
-      role: 'Programmer',
-      img: require('../../assets/images/member4.png'),
-    },
   ];
 
   return (

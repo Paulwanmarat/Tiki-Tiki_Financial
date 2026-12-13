@@ -423,7 +423,6 @@ export default function SettingsScreen() {
                 { name: 'Krittapat Tangnopakhun', role: 'Researcher' },
                 { name: 'Kamolnathee Boonjan', role: 'Researcher' },
                 { name: 'Norraset siraviwat', role: 'Researcher' },
-                { name: 'Phanyawat Wanmarat', role: 'Programmer' },
               ].map((m, idx) => (
                 <View key={idx} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text style={{ fontSize: FontSize.xs, color: colors.text, fontWeight: FontWeight.semibold }}>{m.name}</Text>
